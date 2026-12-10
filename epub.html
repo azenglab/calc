@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>EPUB 网页阅读器（适配 Edge 大声朗读）</title>
+  <!-- 引入 JSZip 用于在浏览器本地解压 EPUB -->
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    :root {
+      --bg-color: #f7f5f0;
+      --text-color: #222222;
+      --card-bg: #ffffff;
+      --border-color: #e2dfd7;
+      --accent-color: #0066cc;
+      --font-size: 19px;
+      --line-height: 1.85;
+    }
+
+    body.dark {
+      --bg-color: #161618;
+      --text-color: #d4d4d8;
+      --card-bg: #222225;
+      --border-color: #333338;
+      --accent-color: #4da3ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      transition: background-color 0.2s, color 0.2s;
+    }
+
+    /* 顶部悬浮控制栏 */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background-color: var(--card-bg);
+      border-bottom: 1px solid var(--border-color);
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .btn {
+      background: var(--bg-color);
+      color: var(--text-color);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 14px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      background: var(--accent-color);
+      color: #fff;
+      border-color: var(--accent-color);
+      font-weight: 500;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    select {
+      max-width: 170px;
+      background: var(--bg-color);
+      color: var(--text-color);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 14px;
+    }
+
+    /* 初始上传区域 */
+    #drop-zone {
+      max-width: 680px;
+      margin: 60px auto;
+      padding: 40px 24px;
+      text-align: center;
+      background: var(--card-bg);
+      border: 2px dashed var(--border-color);
+      border-radius: 16px;
+    }
+
+    #drop-zone h1 {
+      font-size: 20px;
+      margin-bottom: 10px;
+    }
+
+    #drop-zone p {
+      font-size: 14px;
+      opacity: 0.75;
+      line-height: 1.6;
+      margin-bottom: 22px;
+    }
+
+    /* 正文阅读容器：原生 DOM 结构，方便 Edge 大声朗读识别 */
+    main {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 24px 18px 90px;
+      font-size: var(--font-size);
+      line-height: var(--line-height);
+      word-break: break-word;
+    }
+
+    article.chapter-block {
+      margin-bottom: 48px;
+      padding-bottom: 24px;
+      border-bottom: 1px dashed var(--border-color);
+    }
+
+    article p {
+      margin: 0 0 1em 0;
+      text-indent: 0;
+    }
+
+    article h1, article h2, article h3 {
+      line-height: 1.4;
+      margin: 1.4em 0 0.8em;
+    }
+
+    article img {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 12px auto;
+      border-radius: 6px;
+    }
+
+    /* 底部翻页栏 */
+    footer.nav-footer {
+      max-width: 740px;
+      margin: 0 auto 60px;
+      padding: 0 18px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    footer.nav-footer .btn {
+      flex: 1;
+      padding: 12px;
+      font-size: 15px;
+      text-align: center;
+    }
+
+    #status-bar {
+      text-align: center;
+      font-size: 13px;
+      opacity: 0.7;
+      padding: 8px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <label class="btn btn-primary" for="file-input">打开 EPUB</label>
+      <input type="file" id="file-input" accept=".epub,application/epub+zip" class="hidden" />
+      <select id="chapter-select" class="hidden" aria-label="章节选择"></select>
+    </div>
+
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button id="btn-merge" class="btn hidden" title="将全部章节合并为单页，方便连续听书">合并全书</button>
+      <button id="btn-font-dec" class="btn">A-</button>
+      <button id="btn-font-inc" class="btn">A+</button>
+      <button id="btn-theme" class="btn">夜间</button>
+    </div>
+  </header>
+
+  <div id="status-bar" class="hidden"></div>
+
+  <section id="drop-zone">
+    <h1>EPUB 纯净网页阅读器</h1>
+    <p>
+      专为 iPhone Edge「大声朗读」优化：<br />
+      正文直接渲染为原生网页段落，无沙盒遮挡。<br />
+      导入后点击 Edge 底部菜单 <strong>「...」→「大声朗读」</strong> 即可开始听书。
+    </p>
+    <label class="btn btn-primary" for="file-input" style="padding: 12px 24px; font-size: 16px;">
+      选择本地 .epub 文件
+    </label>
+  </section>
+
+  <main id="reader-content" class="hidden"></main>
+
+  <footer id="footer-nav" class="nav-footer hidden">
+    <button id="btn-prev" class="btn">上一章</button>
+    <button id="btn-next" class="btn">下一章</button>
+  </footer>
+
+  <script>
+    const fileInput = document.getElementById('file-input');
+    const dropZone = document.getElementById('drop-zone');
+    const readerContent = document.getElementById('reader-content');
+    const chapterSelect = document.getElementById('chapter-select');
+    const footerNav = document.getElementById('footer-nav');
+    const statusBar = document.getElementById('status-bar');
+    const btnPrev = document.getElementById('btn-prev');
+    const btnNext = document.getElementById('btn-next');
+    const btnMerge = document.getElementById('btn-merge');
+
+    let bookZip = null;
+    let spineItems = []; // { id, href, title }
+    let currentIndex = 0;
+    let currentBookKey = '';
+    let isMergedMode = false;
+    let fontSize = parseInt(localStorage.getItem('epub_font_size') || '19', 10);
+
+    document.documentElement.style.setProperty('--font-size', fontSize + 'px');
+
+    // 字号与夜间模式
+    document.getElementById('btn-font-inc').onclick = () => {
+      fontSize = Math.min(30, fontSize + 2);
+      document.documentElement.style.setProperty('--font-size', fontSize + 'px');
+      localStorage.setItem('epub_font_size', fontSize);
+    };
+
+    document.getElementById('btn-font-dec').onclick = () => {
+      fontSize = Math.max(14, fontSize - 2);
+      document.documentElement.style.setProperty('--font-size', fontSize + 'px');
+      localStorage.setItem('epub_font_size', fontSize);
+    };
+
+    document.getElementById('btn-theme').onclick = (e) => {
+      document.body.classList.toggle('dark');
+      e.target.textContent = document.body.classList.contains('dark') ? '日间' : '夜间';
+    };
+
+    // 路径拼接辅助函数
+    function resolvePath(baseDir, relativePath) {
+      if (!baseDir) return relativePath;
+      const stack = baseDir.split('/').filter(Boolean);
+      const parts = relativePath.split('/');
+      for (const part of parts) {
+        if (part === '.') continue;
+        if (part === '..') stack.pop();
+        else stack.push(part);
+      }
+      return stack.join('/');
+    }
+
+    function getDirName(path) {
+      const idx = path.lastIndexOf('/');
+      return idx === -1 ? '' : path.slice(0, idx);
+    }
+
+    function showStatus(msg) {
+      statusBar.textContent = msg;
+      statusBar.classList.remove('hidden');
+    }
+
+    // 解析 EPUB 核心逻辑
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      showStatus('正在解析电子书，请稍候...');
+      currentBookKey = `epub_progress_${file.name}_${file.size}`;
+      isMergedMode = false;
+      btnMerge.textContent = '合并全书';
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        bookZip = await JSZip.loadAsync(arrayBuffer);
+
+        // 1. 读取 META-INF/container.xml 找到 OPF 文件路径
+        const containerXmlStr = await bookZip.file('META-INF/container.xml').async('string');
+        const parser = new DOMParser();
+        const containerDoc = parser.parseFromString(containerXmlStr, 'application/xml');
+        const rootfileEl = containerDoc.querySelector('rootfile');
+        const opfPath = rootfileEl.getAttribute('full-path');
+        const opfDir = getDirName(opfPath);
+
+        // 2. 解析 OPF 文件（manifest 与 spine）
+        const opfStr = await bookZip.file(opfPath).async('string');
+        const opfDoc = parser.parseFromString(opfStr, 'application/xml');
+
+        const manifestMap = {};
+        opfDoc.querySelectorAll('manifest > item').forEach((item) => {
+          const id = item.getAttribute('id');
+          const href = decodeURIComponent(item.getAttribute('href'));
+          const mediaType = item.getAttribute('media-type');
+          manifestMap[id] = {
+            href: resolvePath(opfDir, href),
+            mediaType
+          };
+        });
+
+        // 3. 尝试提取目录名称（NCX 或 NAV）
+        const titleMap = {};
+        const ncxItem = Object.values(manifestMap).find(m => m.mediaType === 'application/x-dtbncx+xml');
+        if (ncxItem && bookZip.file(ncxItem.href)) {
+          const ncxStr = await bookZip.file(ncxItem.href).async('string');
+          const ncxDoc = parser.parseFromString(ncxStr, 'application/xml');
+          const ncxDir = getDirName(ncxItem.href);
+          ncxDoc.querySelectorAll('navPoint').forEach((np) => {
+            const label = np.querySelector('navLabel > text')?.textContent?.trim();
+            const src = np.querySelector('content')?.getAttribute('src');
+            if (label && src) {
+              const cleanHref = resolvePath(ncxDir, decodeURIComponent(src.split('#')[0]));
+              if (!titleMap[cleanHref]) titleMap[cleanHref] = label;
+            }
+          });
+        }
+
+        // 4. 构建阅读顺序列表
+        spineItems = [];
+        opfDoc.querySelectorAll('spine > itemref').forEach((itemref, idx) => {
+          const idref = itemref.getAttribute('idref');
+          const item = manifestMap[idref];
+          if (item) {
+            spineItems.push({
+              id: idref,
+              href: item.href,
+              title: titleMap[item.href] || `第 ${idx + 1} 节`
+            });
+          }
+        });
+
+        if (spineItems.length === 0) {
+          throw new Error('未在 EPUB 中找到可阅读的章节内容');
+        }
+
+        // 填充下拉目录
+        chapterSelect.innerHTML = '';
+        spineItems.forEach((item, idx) => {
+          const opt = document.createElement('option');
+          opt.value = idx;
+          opt.textContent = item.title;
+          chapterSelect.appendChild(opt);
+        });
+
+        dropZone.classList.add('hidden');
+        readerContent.classList.remove('hidden');
+        chapterSelect.classList.remove('hidden');
+        btnMerge.classList.remove('hidden');
+        footerNav.classList.remove('hidden');
+
+        const savedIdx = parseInt(localStorage.getItem(currentBookKey) || '0', 10);
+        await renderChapter(Math.min(savedIdx, spineItems.length - 1));
+        showStatus(`已加载《${file.name.replace(/\.epub$/i, '')}》 · 共 ${spineItems.length} 节`);
+      } catch (err) {
+        console.error(err);
+        showStatus('解析失败：' + err.message);
+      }
+    });
+
+    // 提取单个章节的纯净 HTML 内容
+    async function extractChapterHTML(chapterObj) {
+      const zipFile = bookZip.file(chapterObj.href);
+      if (!zipFile) return `<p>[无法读取章节: ${chapterObj.href}]</p>`;
+
+      const rawHtml = await zipFile.async('string');
+      const parser = new DOMParser();
+      // 兼容 xhtml 与 html
+      let doc = parser.parseFromString(rawHtml, 'application/xhtml+xml');
+      if (doc.querySelector('parsererror')) {
+        doc = parser.parseFromString(rawHtml, 'text/html');
+      }
+
+      const body = doc.body || doc.documentElement;
+      if (!body) return '';
+
+      // 移除干扰大声朗读的隐藏标签或脚本样式
+      body.querySelectorAll('script, style, link, meta, title').forEach(el => el.remove());
+
+      // 处理章节内嵌图片转为 Blob URL
+      const chapterDir = getDirName(chapterObj.href);
+      const imgs = body.querySelectorAll('img, image');
+      for (const img of imgs) {
+        const src = img.getAttribute('src') || img.getAttribute('xlink:href');
+        if (src && !src.startsWith('http') && !src.startsWith('data:')) {
+          const imgPath = resolvePath(chapterDir, decodeURIComponent(src));
+          const imgFile = bookZip.file(imgPath);
+          if (imgFile) {
+            const blob = await imgFile.async('blob');
+            const url = URL.createObjectURL(blob);
+            if (img.tagName.toLowerCase() === 'image') {
+              // SVG image 标签替换为普通 img 方便展示
+              const newImg = document.createElement('img');
+              newImg.src = url;
+              img.parentNode.replaceChild(newImg, img);
+            } else {
+              img.setAttribute('src', url);
+            }
+          }
+        }
+      }
+
+      return body.innerHTML;
+    }
+
+    // 渲染单章
+    async function renderChapter(index) {
+      if (index < 0 || index >= spineItems.length) return;
+      currentIndex = index;
+      chapterSelect.value = index;
+      localStorage.setItem(currentBookKey, index);
+
+      btnPrev.disabled = index === 0;
+      btnNext.disabled = index === spineItems.length - 1;
+
+      readerContent.innerHTML = '<p style="opacity:0.6;">正在加载章节...</p>';
+      const html = await extractChapterHTML(spineItems[index]);
+      readerContent.innerHTML = `<article class="chapter-block">${html}</article>`;
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+
+    // 合并全书（适合挂机连续听书，防止章节切换中断朗读）
+    btnMerge.onclick = async () => {
+      if (isMergedMode) {
+        isMergedMode = false;
+        btnMerge.textContent = '合并全书';
+        footerNav.classList.remove('hidden');
+        await renderChapter(currentIndex);
+        return;
+      }
+
+      const maxChapters = Math.min(spineItems.length, 300); // 防止超大合集导致手机浏览器内存溢出
+      isMergedMode = true;
+      btnMerge.textContent = '切回单章';
+      footerNav.classList.add('hidden');
+      showStatus(`正在合并前 ${maxChapters} 节正文以便连续朗读...`);
+
+      const fragments = [];
+      for (let i = 0; i < maxChapters; i++) {
+        const html = await extractChapterHTML(spineItems[i]);
+        fragments.push(`<article class="chapter-block" id="chap-${i}">${html}</article>`);
+      }
+
+      readerContent.innerHTML = fragments.join('\n');
+      showStatus(`已合并 ${maxChapters} 节正文，可直接开启 Edge「大声朗读」连续播放`);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    };
+
+    chapterSelect.onchange = async (e) => {
+      const idx = parseInt(e.target.value, 10);
+      if (isMergedMode) {
+        const target = document.getElementById(`chap-${idx}`);
+        if (target) target.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        await renderChapter(idx);
+      }
+    };
+
+    btnPrev.onclick = () => renderChapter(currentIndex - 1);
+    btnNext.onclick = () => renderChapter(currentIndex + 1);
+  </script>
+</body>
+</html>
