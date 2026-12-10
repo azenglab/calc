@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>英语单词抄写本生成器 - 含音标与精准四线三格版</title>
+  <!-- 引入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 引入精选英语教学字体 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Andika:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=Nunito:wght@400;600;700&family=Patrick+Hand&display=swap" rel="stylesheet">
+
+  <style>
+    /* 四线三格配色变量 */
+    :root {
+      --line-1: #cbd5e1;       /* 顶线 (实线/清淡) */
+      --line-2: #cbd5e1;       /* 二线 (x-height 虚线) */
+      --line-3: #8fa0b5;       /* 三线 (Baseline 加粗主实线) */
+      --line-4: #cbd5e1;       /* 四线 (下降部虚线) */
+      --trace-fill: #c4c9d4;   /* 描红字颜色 */
+    }
+
+    body {
+      font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #e9eef5;
+      color: #1e293b;
+    }
+
+    /* 国际音标 IPA 专用字体栈，确保 ˈ ˌ ː ə ɪ ʊ ʌ ɒ æ ʃ ʒ θ ð ŋ 等符号清晰不乱码 */
+    .ipa-font {
+      font-family: 'Lucida Sans Unicode', 'Segoe UI', 'DejaVu Sans', 'Inter', 'Noto Sans SC', sans-serif;
+      font-variant-ligatures: none;
+    }
+
+    /* 三种配色主题 */
+    .theme-classic {
+      --line-1: #cbd5e1;
+      --line-2: #cbd5e1;
+      --line-3: #8a99ad;
+      --line-4: #cbd5e1;
+    }
+    .theme-school {
+      --line-1: #f9a8d4;
+      --line-2: #93c5fd;
+      --line-3: #f43f5e;
+      --line-4: #93c5fd;
+    }
+    .theme-eye {
+      --line-1: #a7f3d0;
+      --line-2: #6ee7b7;
+      --line-3: #10b981;
+      --line-4: #a7f3d0;
+    }
+
+    /* A4 纸张容器：严格 210mm x 297mm */
+    .a4-sheet {
+      width: 210mm;
+      height: 297mm;
+      background: #ffffff;
+      box-shadow: 0 12px 30px -8px rgba(15, 23, 42, 0.12), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+      padding: 10.5mm 12.5mm;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      margin: 0 auto 24px auto;
+      overflow: hidden;
+      transform-origin: top center;
+    }
+
+    /* 单词卡片容器 */
+    .word-card {
+      border: 1px solid #d8dee8;
+      border-radius: 8px;
+      padding: 8px 13px 9px 13px;
+      background-color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    /* 卡片顶部：左(英文 + 音标) + 右(中文释义)，长内容时自动优雅换列不挤压四线格 */
+    .word-card-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px solid #e5e7eb;
+      padding-bottom: 4.5px;
+      margin-bottom: 6.5px;
+      column-gap: 8px;
+      row-gap: 2px;
+    }
+
+    /* 滑块美化 */
+    input[type="range"] {
+      accent-color: #2563eb;
+    }
+
+    /* 打印专用样式 */
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+
+    @media print {
+      body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .preview-area {
+        padding: 0 !important;
+        margin: 0 !important;
+        overflow: visible !important;
+        display: block !important;
+      }
+      #pagesScaler {
+        transform: none !important;
+        width: 100% !important;
+      }
+      .a4-sheet {
+        margin: 0 !important;
+        box-shadow: none !important;
+        width: 210mm !important;
+        height: 297mm !important;
+        page-break-after: always;
+        break-after: page;
+      }
+      .a4-sheet:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row">
+
+  <!-- 左侧控制面板 (打印时隐藏) -->
+  <aside class="no-print w-full lg:w-[410px] xl:w-[440px] bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex-shrink-0 lg:h-screen lg:sticky lg:top-0 flex flex-col z-20 shadow-sm">
+    
+    <!-- 面板头部 -->
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-lg bg-[#2563eb] text-white flex items-center justify-center font-bold text-lg shadow-xs">
+          Aa
+        </div>
+        <div>
+          <h1 class="font-bold text-slate-800 text-base leading-tight">英语单词抄写本生成器</h1>
+          <p class="text-[11px] text-slate-500 mt-0.5">支持国际音标 · 1:1:1 精准四线三格</p>
+        </div>
+      </div>
+      <button onclick="window.print()" class="bg-[#2563eb] hover:bg-[#1d4ed8] active:scale-95 text-white text-sm font-medium px-3.5 py-2 rounded-lg shadow-xs transition flex items-center gap-1.5 cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path>
+        </svg>
+        打印 / PDF
+      </button>
+    </div>
+
+    <!-- 可滚动设置项 -->
+    <div class="p-5 overflow-y-auto flex-1 space-y-5">
+
+      <!-- 1. 页面标题与单元设置 -->
+      <section class="space-y-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#2563eb]"></span>
+          标题与表头信息
+        </h2>
+        <div class="grid grid-cols-1 gap-2.5">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">主标题</label>
+            <input type="text" id="inputTitle" value="英语单词抄写本" class="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div class="col-span-2">
+              <label class="block text-xs font-medium text-slate-600 mb-1">副标题说明</label>
+              <input type="text" id="inputSubtitle" value="描红一行、空一行、再抄二遍" class="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">默认单元名</label>
+              <input type="text" id="inputDefaultUnit" value="Unit 1" class="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-4 pt-0.5">
+            <label class="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+              <input type="checkbox" id="checkShowCount" checked class="rounded text-blue-600 focus:ring-blue-500">
+              <span>显示“· 共 X 词”</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-slate-700 font-medium cursor-pointer select-none">
+              <input type="checkbox" id="checkShowPhonetic" checked class="rounded text-blue-600 focus:ring-blue-500">
+              <span>显示国际音标</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+              <input type="checkbox" id="checkShowTrace" checked class="rounded text-blue-600 focus:ring-blue-500">
+              <span>首行描红</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <hr class="border-slate-100">
+
+      <!-- 2. 四线三格比例、音标与字体设置 -->
+      <section class="space-y-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#2563eb]"></span>
+          版式、音标与四线三格设置
+        </h2>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">版式规格（格子大小）</label>
+            <select id="selectLayoutDensity" class="w-full px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-500">
+              <option value="8" selected>标准版 (每页8词 · 31.5px格)</option>
+              <option value="6">低年级大格版 (每页6词 · 40.5px格)</option>
+              <option value="10">紧凑高频版 (每页10词 · 25.5px格)</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">每词四线格行数</label>
+            <select id="selectRowsPerCard" class="w-full px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-500">
+              <option value="4" selected>4 行 (1描红 + 3临摹)</option>
+              <option value="3">3 行 (1描红 + 2临摹)</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">描红字体（单层 a/g）</label>
+            <select id="selectFont" class="w-full px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-500">
+              <option value="Andika" selected>Andika 教科书体 (单层 a/g)</option>
+              <option value="Nunito">Nunito 圆润教学体 (单层 a)</option>
+              <option value="Inter">Inter 标准印刷体</option>
+              <option value="Patrick Hand">Patrick Hand 自然手写体</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">四线三格配色</label>
+            <select id="selectTheme" class="w-full px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-500">
+              <option value="theme-classic" selected>经典印刷灰</option>
+              <option value="theme-school">小学标准红蓝三线格</option>
+              <option value="theme-eye">护眼清新淡绿三线格</option>
+            </select>
+          </div>
+
+          <div class="col-span-2">
+            <label class="block text-xs font-medium text-slate-600 mb-1">音标括号格式</label>
+            <select id="selectPhoneticFormat" class="w-full px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-500">
+              <option value="slash" selected>统一双斜杠 /ˈmɔːnɪŋ/（推荐新课标）</option>
+              <option value="bracket">统一方括号 [ˈmɔːnɪŋ]</option>
+              <option value="keep">保持词库输入原样（未加符号自动补 / /）</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 描红浓度与精细校准滑块 -->
+        <div class="bg-slate-50 p-3 rounded-lg border border-slate-100 space-y-2.5">
+          <div>
+            <div class="flex justify-between text-xs text-slate-600 mb-1">
+              <span>描红颜色深浅</span>
+              <span id="traceOpacityLabel" class="font-mono text-slate-500">标准浅灰</span>
+            </div>
+            <input type="range" id="rangeTraceColor" min="1" max="3" step="1" value="2" class="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer">
+            <div class="flex justify-between text-[10px] text-slate-400 mt-0.5">
+              <span>极浅提示</span>
+              <span>标准浅灰</span>
+              <span>清晰中灰</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs text-slate-600 mb-1">
+              <span>字号占格微调（默认精准贴合二线）</span>
+              <span id="scaleAdjustLabel" class="font-mono text-blue-600">100%</span>
+            </div>
+            <input type="range" id="rangeScaleAdjust" min="90" max="110" step="1" value="100" class="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer">
+          </div>
+        </div>
+      </section>
+
+      <hr class="border-slate-100">
+
+      <!-- 3. 词汇列表编辑器 -->
+      <section class="space-y-2 flex-1 flex flex-col">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#2563eb]"></span>
+            单词词库 (<span id="wordCountBadge" class="text-[#2563eb]">8</span> 词)
+          </h2>
+          <div class="flex items-center gap-1">
+            <button onclick="loadPreset('default')" class="text-xs px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 transition cursor-pointer">
+              默认8词(含音标)
+            </button>
+            <button onclick="loadPreset('multiUnit')" class="text-xs px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-600 transition cursor-pointer">
+              多单元词库
+            </button>
+            <button onclick="clearWords()" class="text-xs px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 transition cursor-pointer">
+              清空
+            </button>
+          </div>
+        </div>
+
+        <div class="text-[11px] text-slate-500 leading-relaxed bg-slate-50 px-2.5 py-2 rounded-md border border-slate-100 space-y-1">
+          <div>• 含音标：<code class="bg-white px-1 rounded border border-slate-200">morning | /ˈmɔːnɪŋ/ | 早晨；上午</code></div>
+          <div>• 无音标：<code class="bg-white px-1 rounded border border-slate-200">on duty | 值日</code> &nbsp;• 新单元：<code class="bg-white px-1 rounded border border-slate-200"># Unit 2</code></div>
+        </div>
+
+        <textarea id="wordInput" rows="10" spellcheck="false" placeholder="morning | /ˈmɔːnɪŋ/ | 早晨；上午&#10;afternoon | /ˌɑːftəˈnuːn/ | 下午" class="w-full p-2.5 text-sm font-mono leading-relaxed border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"></textarea>
+      </section>
+
+    </div>
+
+    <!-- 底部汇总栏 -->
+    <div class="px-5 py-3 border-t border-slate-100 bg-slate-50/90 flex items-center justify-between text-xs text-slate-500">
+      <span id="pageSummaryText">共 1 页 A4 纸</span>
+      <button onclick="window.print()" class="bg-slate-800 hover:bg-slate-900 text-white font-medium px-3.5 py-1.5 rounded-lg transition cursor-pointer">
+        立即打印
+      </button>
+    </div>
+  </aside>
+
+  <!-- 右侧 A4 实时预览区 -->
+  <main class="flex-1 p-4 sm:p-6 lg:p-8 overflow-x-auto preview-area flex flex-col items-center">
+    
+    <!-- 顶部预览工具条 (打印隐藏) -->
+    <div class="no-print w-full max-w-[210mm] mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-white/90 backdrop-blur px-4 py-2.5 rounded-xl border border-slate-200/80 shadow-xs">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+        <span><strong>英文 + 音标 + 中文</strong> 清晰头部排版 · <strong>1:1:1 严格三等分四线格</strong></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-slate-400">预览缩放：</span>
+        <select id="selectZoom" class="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-700 focus:outline-none">
+          <option value="1" selected>100% (标准A4)</option>
+          <option value="0.85">85%</option>
+          <option value="0.75">75%</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- A4 纸张容器 -->
+    <div id="pagesScaler" class="transition-transform duration-150">
+      <div id="pagesContainer" class="theme-classic">
+        <!-- JS 动态生成 A4 页面 -->
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // 1. 预置词库（已全面补充标准英式国际音标）
+    const PRESET_DEFAULT = [
+      "morning | /ˈmɔːnɪŋ/ | 早晨；上午",
+      "afternoon | /ˌɑːftəˈnuːn/ | 下午（中午12点至6点）",
+      "evening | /ˈiːvnɪŋ/ | 晚上；傍晚",
+      "desk | /desk/ | 书桌；写字台",
+      "chair | /tʃeə(r)/ | 椅子",
+      "on duty | /ɒn ˈdjuːti/ | 值日",
+      "blackboard | /ˈblækbɔːd/ | 黑板",
+      "floor | /flɔː(r)/ | 地板；地面"
+    ];
+
+    const PRESET_MULTI_UNIT = [
+      "# Unit 1",
+      "morning | /ˈmɔːnɪŋ/ | 早晨；上午",
+      "afternoon | /ˌɑːftəˈnuːn/ | 下午（中午12点至6点）",
+      "evening | /ˈiːvnɪŋ/ | 晚上；傍晚",
+      "desk | /desk/ | 书桌；写字台",
+      "chair | /tʃeə(r)/ | 椅子",
+      "on duty | /ɒn ˈdjuːti/ | 值日",
+      "# Unit 2",
+      "blackboard | /ˈblækbɔːd/ | 黑板",
+      "floor | /flɔː(r)/ | 地板；地面",
+      "window | /ˈwɪndəʊ/ | 窗户",
+      "classroom | /ˈklɑːsruːm/ | 教室",
+      "playground | /ˈpleɪɡraʊnd/ | 操场",
+      "library | /ˈlaɪbrəri/ | 图书馆"
+    ];
+
+    // 2. 精确字体度量测量引擎 (Font Metrics Engine)
+    const measureCanvas = document.createElement('canvas');
+    const measureCtx = measureCanvas.getContext('2d');
+    const fontMetricsCache = {};
+
+    function getFontMetricsRatio(fontFamily) {
+      if (fontMetricsCache[fontFamily]) {
+        return fontMetricsCache[fontFamily];
+      }
+
+      const testSize = 200;
+      measureCtx.font = `400 ${testSize}px "${fontFamily}", sans-serif`;
+
+      const xMetrics = measureCtx.measureText('x');
+      const ascMetrics = measureCtx.measureText('bdhkl');
+      const descMetrics = measureCtx.measureText('gpqy');
+
+      let xHeightRatio = 0.50;
+      let ascenderRatio = 0.72;
+      let descenderRatio = 0.22;
+
+      if (typeof xMetrics.actualBoundingBoxAscent === 'number' && xMetrics.actualBoundingBoxAscent > 0) {
+        xHeightRatio = xMetrics.actualBoundingBoxAscent / testSize;
+        ascenderRatio = ascMetrics.actualBoundingBoxAscent / testSize;
+        descenderRatio = descMetrics.actualBoundingBoxDescent / testSize;
+      } else {
+        const fallbackMap = {
+          'Andika': { x: 0.495, asc: 0.74, desc: 0.23 },
+          'Nunito': { x: 0.505, asc: 0.72, desc: 0.22 },
+          'Inter': { x: 0.525, asc: 0.73, desc: 0.21 },
+          'Patrick Hand': { x: 0.475, asc: 0.70, desc: 0.22 }
+        };
+        const fb = fallbackMap[fontFamily] || { x: 0.50, asc: 0.72, desc: 0.22 };
+        xHeightRatio = fb.x;
+        ascenderRatio = fb.asc;
+        descenderRatio = fb.desc;
+      }
+
+      const result = { xHeightRatio, ascenderRatio, descenderRatio };
+      fontMetricsCache[fontFamily] = result;
+      return result;
+    }
+
+    function measureWordPixelWidth(text, fontFamily, fontSizePx) {
+      measureCtx.font = `400 ${fontSizePx}px "${fontFamily}", sans-serif`;
+      return measureCtx.measureText(text).width;
+    }
+
+    // 3. DOM 引用
+    const elTitle = document.getElementById('inputTitle');
+    const elSubtitle = document.getElementById('inputSubtitle');
+    const elDefaultUnit = document.getElementById('inputDefaultUnit');
+    const elShowCount = document.getElementById('checkShowCount');
+    const elShowPhonetic = document.getElementById('checkShowPhonetic');
+    const elShowTrace = document.getElementById('checkShowTrace');
+    const elLayoutDensity = document.getElementById('selectLayoutDensity');
+    const elRowsPerCard = document.getElementById('selectRowsPerCard');
+    const elFont = document.getElementById('selectFont');
+    const elTheme = document.getElementById('selectTheme');
+    const elPhoneticFormat = document.getElementById('selectPhoneticFormat');
+    const elRangeTraceColor = document.getElementById('rangeTraceColor');
+    const elTraceOpacityLabel = document.getElementById('traceOpacityLabel');
+    const elRangeScaleAdjust = document.getElementById('rangeScaleAdjust');
+    const elScaleAdjustLabel = document.getElementById('scaleAdjustLabel');
+    const elWordInput = document.getElementById('wordInput');
+    const elWordCountBadge = document.getElementById('wordCountBadge');
+    const elPageSummaryText = document.getElementById('pageSummaryText');
+    const elPagesContainer = document.getElementById('pagesContainer');
+    const elPagesScaler = document.getElementById('pagesScaler');
+    const elSelectZoom = document.getElementById('selectZoom');
+
+    // 4. 音标格式规范化处理
+    function formatPhoneticText(rawPhonetic, formatMode) {
+      if (!rawPhonetic) return '';
+      const trimmed = rawPhonetic.trim();
+      if (!trimmed) return '';
+
+      // 提取核心音标内容（去掉首尾已有的 / 或 [ ]）
+      const core = trimmed.replace(/^[/\[\]]+|[/\[\]]+$/g, '').trim();
+      if (!core) return '';
+
+      if (formatMode === 'slash') {
+        return `/${core}/`;
+      }
+      if (formatMode === 'bracket') {
+        return `[${core}]`;
+      }
+      // keep 模式：如果用户已经写了 /.../ 或 [...] 就保留原样，没写则自动补 /.../
+      if ((trimmed.startsWith('/') && trimmed.endsWith('/')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+        return trimmed;
+      }
+      return `/${core}/`;
+    }
+
+    // 5. 智能词库解析：同时支持三段式（单词 | 音标 | 中文）、两段式（单词 | 中文）及自然空格混写
+    function parseInputContent(rawText, defaultUnitName) {
+      const lines = rawText.split(/\r?\n/);
+      const sections = [];
+      let currentSection = {
+        unitTitle: defaultUnitName,
+        words: []
+      };
+      let totalWords = 0;
+
+      for (let rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+
+        // 识别单元标题行，例如 "# Unit 2"
+        if (line.startsWith('#')) {
+          const newUnitTitle = line.replace(/^#+\s*/, '').trim();
+          if (currentSection.words.length > 0) {
+            sections.push(currentSection);
+          }
+          currentSection = {
+            unitTitle: newUnitTitle,
+            words: []
+          };
+          continue;
+        }
+
+        let english = '';
+        let phonetic = '';
+        let chinese = '';
+
+        // 情况 A：使用竖线 | 或全角 ｜ 或 Tab 分隔
+        if (line.includes('|') || line.includes('｜') || line.includes('\t')) {
+          const parts = line.split(/\s*[|｜\t]\s*/);
+          if (parts.length >= 3) {
+            // 三段式：单词 | 音标 | 中文释义
+            english = parts[0].trim();
+            phonetic = parts[1].trim();
+            chinese = parts.slice(2).join(' ').trim();
+          } else if (parts.length === 2) {
+            // 两段式：可能是 "单词 | 中文" 或 "单词 | /音标/"
+            english = parts[0].trim();
+            const second = parts[1].trim();
+            if (/^[/\[].*[/\]]$/.test(second) && !/[\u4e00-\u9fa5]/.test(second)) {
+              phonetic = second;
+            } else {
+              // 进一步检查第二段里是否包含 "/音标/ 中文"
+              const pMatch = second.match(/^([/\[][^/\]]+[/\]])\s*(.*)$/);
+              if (pMatch) {
+                phonetic = pMatch[1].trim();
+                chinese = pMatch[2].trim();
+              } else {
+                chinese = second;
+              }
+            }
+          }
+        } else {
+          // 情况 B：无分隔符的自然混写，如 "morning /ˈmɔːnɪŋ/ 早晨；上午" 或 "morning 早晨"
+          const fullMatch = line.match(/^([a-zA-Z0-9\s\-'’.,!?()]+?)\s+([/\[][^/\]]+[/\]])\s*(.*)$/);
+          if (fullMatch) {
+            english = fullMatch[1].trim();
+            phonetic = fullMatch[2].trim();
+            chinese = fullMatch[3].trim();
+          } else {
+            const cnMatch = line.match(/^([a-zA-Z0-9\s\-'’.,!?/()]+?)\s+([\u4e00-\u9fa5（(].*)$/);
+            if (cnMatch) {
+              english = cnMatch[1].trim();
+              chinese = cnMatch[2].trim();
+            } else {
+              english = line;
+            }
+          }
+        }
+
+        if (english) {
+          currentSection.words.push({ english, phonetic, chinese });
+          totalWords++;
+        }
+      }
+
+      if (currentSection.words.length > 0 || sections.length === 0) {
+        sections.push(currentSection);
+      }
+
+      return { sections, totalWords };
+    }
+
+    function escapeHTML(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // 6. 生成单组【1:1:1 黄金等分四线三格】SVG（包含描红文字）
+    function buildFourLineSVG({ wordText, showTrace, zoneHeightPx, fontFamily, scaleAdjustRatio, traceColorHex }) {
+      const topPad = 1.5;
+      const bottomPad = 1.5;
+      const y1 = topPad;
+      const y2 = topPad + zoneHeightPx;
+      const y3 = topPad + zoneHeightPx * 2;
+      const y4 = topPad + zoneHeightPx * 3;
+      const totalSvgHeight = y4 + bottomPad;
+
+      const metrics = getFontMetricsRatio(fontFamily);
+      let idealFontSize = (zoneHeightPx / metrics.xHeightRatio) * scaleAdjustRatio;
+
+      // 严格防止上升部冲出顶线 y1 或下降部冲出底线 y4
+      const maxAscAllowed = zoneHeightPx * 2 - 0.5;
+      const maxDescAllowed = zoneHeightPx - 0.5;
+      if (idealFontSize * metrics.ascenderRatio > maxAscAllowed) {
+        idealFontSize = maxAscAllowed / metrics.ascenderRatio;
+      }
+      if (idealFontSize * metrics.descenderRatio > maxDescAllowed) {
+        idealFontSize = maxDescAllowed / metrics.descenderRatio;
+      }
+
+      const availableTextWidth = 298;
+      let finalFontSize = idealFontSize;
+      if (showTrace && wordText) {
+        const estimatedWidth = measureWordPixelWidth(wordText, fontFamily, idealFontSize);
+        if (estimatedWidth > availableTextWidth) {
+          finalFontSize = idealFontSize * (availableTextWidth / estimatedWidth);
+        }
+      }
+
+      const traceTextSVG = showTrace ? `
+        <text
+          x="6"
+          y="${y3}"
+          dominant-baseline="alphabetic"
+          fill="${traceColorHex}"
+          font-family="'${fontFamily}', sans-serif"
+          font-size="${finalFontSize.toFixed(2)}px"
+          font-weight="400"
+          letter-spacing="0.3px"
+        >${escapeHTML(wordText)}</text>
+      ` : '';
+
+      return `
+        <svg width="100%" height="${totalSvgHeight}" class="block overflow-visible select-none">
+          <line x1="0" y1="${y1}" x2="100%" y2="${y1}" stroke="var(--line-1)" stroke-width="1" />
+          <line x1="0" y1="${y2}" x2="100%" y2="${y2}" stroke="var(--line-2)" stroke-width="1" stroke-dasharray="3.5,3" />
+          <line x1="0" y1="${y3}" x2="100%" y2="${y3}" stroke="var(--line-3)" stroke-width="1.35" />
+          <line x1="0" y1="${y4}" x2="100%" y2="${y4}" stroke="var(--line-4)" stroke-width="1" stroke-dasharray="3.5,3" />
+          ${traceTextSVG}
+        </svg>
+      `;
+    }
+
+    // 7. 主渲染引擎
+    function renderCopybook() {
+      const title = elTitle.value.trim() || '英语单词抄写本';
+      const subtitleBase = elSubtitle.value.trim();
+      const defaultUnit = elDefaultUnit.value.trim();
+      const showCount = elShowCount.checked;
+      const showPhonetic = elShowPhonetic.checked;
+      const enableFirstRowTrace = elShowTrace.checked;
+      const phoneticFormatMode = elPhoneticFormat.value;
+      const cardsPerPageTarget = parseInt(elLayoutDensity.value, 10) || 8;
+      const rowsPerCard = parseInt(elRowsPerCard.value, 10) || 4;
+      const fontFamily = elFont.value;
+      const themeClass = elTheme.value;
+      const scaleAdjustRatio = parseInt(elRangeScaleAdjust.value, 10) / 100;
+
+      const traceLevel = elRangeTraceColor.value;
+      const traceConfig = {
+        '1': { label: '极浅提示', hex: '#d8dde6' },
+        '2': { label: '标准浅灰', hex: '#c2c8d4' },
+        '3': { label: '清晰中灰', hex: '#a3acb9' }
+      }[traceLevel];
+      elTraceOpacityLabel.textContent = traceConfig.label;
+      elScaleAdjustLabel.textContent = `${elRangeScaleAdjust.value}%`;
+
+      elPagesContainer.className = themeClass;
+
+      const { sections, totalWords } = parseInputContent(elWordInput.value, defaultUnit);
+      elWordCountBadge.textContent = totalWords;
+
+      // 保持与前版一致的 1:1:1 黄金四线格尺寸与组间留白
+      let zoneHeightPx = 10.5;
+      let rowGapPx = 8;
+
+      if (cardsPerPageTarget === 6) {
+        zoneHeightPx = rowsPerCard === 3 ? 16 : 13.5;
+        rowGapPx = rowsPerCard === 3 ? 13 : 10;
+      } else if (cardsPerPageTarget === 8) {
+        zoneHeightPx = rowsPerCard === 3 ? 13 : 10.5;
+        rowGapPx = rowsPerCard === 3 ? 11 : 8;
+      } else {
+        zoneHeightPx = rowsPerCard === 3 ? 10.5 : 8.5;
+        rowGapPx = rowsPerCard === 3 ? 9 : 6.5;
+      }
+
+      const maxRowUnitsPerPage = (cardsPerPageTarget / 2) + 0.45;
+      const pages = [];
+      let currentPageBlocks = [];
+      let currentPageUsedUnits = 0;
+
+      sections.forEach((sec) => {
+        const hasUnitHeader = Boolean(sec.unitTitle);
+        const unitHeaderCost = hasUnitHeader ? 0.45 : 0;
+
+        if (sec.words.length === 0) {
+          currentPageBlocks.push({ type: 'unit', title: sec.unitTitle });
+          return;
+        }
+
+        let wordIdx = 0;
+        let isFirstChunkOfUnit = true;
+
+        while (wordIdx < sec.words.length) {
+          const headerCostNow = isFirstChunkOfUnit ? unitHeaderCost : 0;
+          const remainingUnits = maxRowUnitsPerPage - currentPageUsedUnits - headerCostNow;
+          const availableCardRows = Math.floor(remainingUnits + 0.05);
+
+          if (availableCardRows < 1 && currentPageBlocks.length > 0) {
+            pages.push(currentPageBlocks);
+            currentPageBlocks = [];
+            currentPageUsedUnits = 0;
+            continue;
+          }
+
+          const rowsToTake = Math.max(1, availableCardRows);
+          const wordsToTake = rowsToTake * 2;
+          const chunkWords = sec.words.slice(wordIdx, wordIdx + wordsToTake);
+          const actualRowsTaken = Math.ceil(chunkWords.length / 2);
+
+          if (isFirstChunkOfUnit && hasUnitHeader) {
+            currentPageBlocks.push({ type: 'unit', title: sec.unitTitle });
+            currentPageUsedUnits += unitHeaderCost;
+            isFirstChunkOfUnit = false;
+          }
+
+          currentPageBlocks.push({ type: 'cards', words: chunkWords });
+          currentPageUsedUnits += actualRowsTaken;
+          wordIdx += chunkWords.length;
+        }
+      });
+
+      if (currentPageBlocks.length > 0 || pages.length === 0) {
+        pages.push(currentPageBlocks);
+      }
+
+      elPageSummaryText.textContent = `共 ${pages.length} 页 A4 纸（单格 ${zoneHeightPx}px · 1:1:1 标准比例）`;
+
+      let fullSubtitle = subtitleBase;
+      if (showCount) {
+        fullSubtitle = subtitleBase ? `${subtitleBase} · 共 ${totalWords} 词` : `共 ${totalWords} 词`;
+      }
+
+      const pagesHTML = pages.map((blocks, pageIdx) => {
+        const isFirstPage = pageIdx === 0;
+
+        const headerHTML = isFirstPage ? `
+          <header class="mb-3">
+            <div class="text-center">
+              <h1 class="text-[21px] font-bold text-slate-900 tracking-wide">${escapeHTML(title)}</h1>
+              ${fullSubtitle ? `<p class="text-[11.5px] text-slate-400 mt-0.5">${escapeHTML(fullSubtitle)}</p>` : ''}
+            </div>
+            <div class="flex items-center justify-between text-[12.5px] text-slate-700 mt-3 pb-2 border-b border-slate-200">
+              <div>姓名：<span class="inline-block w-24 border-b border-slate-500"></span></div>
+              <div>日期：<span class="inline-block w-10 border-b border-slate-500"></span>月<span class="inline-block w-10 border-b border-slate-500"></span>日</div>
+              <div>Unit：<span class="inline-block w-14 border-b border-slate-500"></span></div>
+            </div>
+          </header>
+        ` : `
+          <header class="mb-2.5 pb-1.5 border-b border-slate-200 flex items-center justify-between text-[12px] text-slate-500">
+            <span class="font-semibold text-slate-700">${escapeHTML(title)}</span>
+            <span>姓名：__________ &nbsp;&nbsp; 第 ${pageIdx + 1} / ${pages.length} 页</span>
+          </header>
+        `;
+
+        const bodyHTML = blocks.map((block, bIdx) => {
+          if (block.type === 'unit') {
+            return `
+              <div class="flex items-center gap-2 ${bIdx === 0 ? 'mb-2' : 'mt-3 mb-2'}">
+                <span class="w-[4px] h-[16px] bg-[#2563eb] rounded-[1px] inline-block"></span>
+                <h2 class="text-[15.5px] font-bold text-[#2563eb] leading-none tracking-tight">${escapeHTML(block.title)}</h2>
+              </div>
+            `;
+          }
+
+          if (block.type === 'cards') {
+            const cardsHTML = block.words.map((wordItem) => {
+              let rowsHTML = '';
+              for (let r = 0; r < rowsPerCard; r++) {
+                rowsHTML += buildFourLineSVG({
+                  wordText: wordItem.english,
+                  showTrace: enableFirstRowTrace && r === 0,
+                  zoneHeightPx,
+                  fontFamily,
+                  scaleAdjustRatio,
+                  traceColorHex: traceConfig.hex
+                });
+              }
+
+              // 格式化音标 HTML（紧跟英文单词右侧）
+              const formattedPhonetic = showPhonetic ? formatPhoneticText(wordItem.phonetic, phoneticFormatMode) : '';
+              const phoneticHTML = formattedPhonetic
+                ? `<span class="ipa-font text-[11.5px] font-normal text-slate-500 tracking-normal">${escapeHTML(formattedPhonetic)}</span>`
+                : '';
+
+              return `
+                <div class="word-card">
+                  <div class="word-card-header">
+                    <div class="flex items-baseline gap-1.5 flex-wrap min-w-0">
+                      <span class="font-bold text-[15px] text-slate-900 tracking-tight font-sans">${escapeHTML(wordItem.english)}</span>
+                      ${phoneticHTML}
+                    </div>
+                    <span class="text-[11px] text-slate-500 text-right ml-auto shrink-0 max-w-full truncate">${escapeHTML(wordItem.chinese)}</span>
+                  </div>
+                  <div class="flex flex-col" style="gap: ${rowGapPx}px;">
+                    ${rowsHTML}
+                  </div>
+                </div>
+              `;
+            }).join('');
+
+            return `
+              <div class="grid grid-cols-2 gap-x-3.5 gap-y-3">
+                ${cardsHTML}
+              </div>
+            `;
+          }
+          return '';
+        }).join('');
+
+        return `
+          <section class="a4-sheet">
+            ${headerHTML}
+            <div class="flex-1 flex flex-col">
+              ${bodyHTML}
+            </div>
+            ${pages.length > 1 ? `
+              <footer class="mt-auto pt-1.5 text-center text-[10px] text-slate-400">
+                - ${pageIdx + 1} / ${pages.length} -
+              </footer>
+            ` : ''}
+          </section>
+        `;
+      }).join('');
+
+      elPagesContainer.innerHTML = pagesHTML;
+    }
+
+    // 8. 辅助交互功能
+    function loadPreset(type) {
+      elWordInput.value = (type === 'multiUnit' ? PRESET_MULTI_UNIT : PRESET_DEFAULT).join('\n');
+      renderCopybook();
+    }
+
+    function clearWords() {
+      elWordInput.value = '';
+      elWordInput.focus();
+      renderCopybook();
+    }
+
+    elSelectZoom.addEventListener('change', () => {
+      const z = parseFloat(elSelectZoom.value);
+      elPagesScaler.style.transform = `scale(${z})`;
+    });
+
+    [elTitle, elSubtitle, elDefaultUnit, elWordInput].forEach(el => {
+      el.addEventListener('input', renderCopybook);
+    });
+    [elShowCount, elShowPhonetic, elShowTrace, elLayoutDensity, elRowsPerCard, elFont, elTheme, elPhoneticFormat, elRangeTraceColor, elRangeScaleAdjust].forEach(el => {
+      el.addEventListener('change', renderCopybook);
+      el.addEventListener('input', renderCopybook);
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadPreset('default');
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          for (const key in fontMetricsCache) delete fontMetricsCache[key];
+          renderCopybook();
+        });
+      }
+    });
+  </script>
+</body>
+</html>
